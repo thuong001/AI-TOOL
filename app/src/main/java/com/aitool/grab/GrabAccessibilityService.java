@@ -8,13 +8,10 @@ import android.graphics.Rect;
 import android.content.SharedPreferences;
 import android.util.Log;
 
-import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 public class GrabAccessibilityService extends AccessibilityService {
 
     private static final String GRAB = "com.grabtaxi.driver2";
+    private long lastSave = 0;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -27,98 +24,75 @@ public class GrabAccessibilityService extends AccessibilityService {
 
         if (!prefs.getBoolean("enabled", false)) return;
 
+        if (System.currentTimeMillis() - lastSave < 1000) return;
+
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
 
-        // Tìm các hàng chứa thông tin địa chỉ.
-        // Chỉ xử lý hàng thứ hai nếu cấu trúc thực tế xác định được.
-        AccessibilityNodeInfo container = findDestinationContainer(root);
+        StringBuilder dump = new StringBuilder();
 
-        if (container == null) {
-            Log.d("AI_TOOL", "Chưa xác định được hàng thứ hai");
-            return;
-        }
+        dump.append("AI TOOL - DU LIEU MAN HINH GRAB\n");
+        dump.append("Thoi gian: ")
+            .append(System.currentTimeMillis())
+            .append("\n\n");
 
-        String destinationText = collectText(container);
+        int[] count = {0};
+        readTree(root, dump, 0, count);
 
-        Log.d("AI_TOOL", "HÀNG 2: " + destinationText);
+        prefs.edit()
+            .putString("screen_dump", dump.toString())
+            .putLong("screen_dump_time", System.currentTimeMillis())
+            .apply();
 
-        // Đọc km thuộc riêng hàng thứ hai.
-        Matcher matcher = Pattern.compile(
-            "(\\d+(?:[.,]\\d+)?)\\s*km",
-            Pattern.CASE_INSENSITIVE
-        ).matcher(destinationText);
+        lastSave = System.currentTimeMillis();
 
-        if (!matcher.find()) {
-            Log.d("AI_TOOL", "Không có km trong hàng thứ hai");
-            return;
-        }
-
-        float destinationKm;
-
-        try {
-            destinationKm = Float.parseFloat(
-                matcher.group(1).replace(",", ".")
-            );
-        } catch (Exception e) {
-            return;
-        }
-
-        float minKm = prefs.getFloat("minKm", 2.0f);
-
-        if (destinationKm < minKm) return;
-
-        // Kiểm tra tên điểm đến.
-        if (prefs.getBoolean("destinationFilter", true)) {
-
-            String name = destinationText.toLowerCase(Locale.ROOT);
-
-            boolean matched =
-                name.contains("bà nà") ||
-                name.contains("ba na") ||
-                name.contains("sân bay") ||
-                name.contains("san bay") ||
-                name.contains("mỹ sơn") ||
-                name.contains("my son");
-
-            if (!matched) return;
-        }
-
-        // Chưa tự động bấm.
-        // Chờ xác minh chính xác cấu trúc hàng thứ hai
-        // trên giao diện Grab thực tế.
-        Log.d("AI_TOOL",
-            "ĐỦ ĐIỀU KIỆN - CHỜ XÁC MINH NÚT TIẾP TỤC");
+        Log.d("AI_TOOL", "Da luu du lieu man hinh: " + count[0]);
     }
 
-    private AccessibilityNodeInfo findDestinationContainer(
-        AccessibilityNodeInfo root) {
+    private void readTree(
+        AccessibilityNodeInfo node,
+        StringBuilder output,
+        int depth,
+        int[] count) {
 
-        // Chưa thể xác định hàng thứ hai chỉ từ mọi node
-        // nếu chưa biết cấu trúc cây giao diện Grab.
-        // Trả về null để tránh lấy nhầm hàng hoặc km bản đồ.
-        return null;
-    }
+        if (node == null || count[0] >= 180) return;
 
-    private String collectText(AccessibilityNodeInfo node) {
+        count[0]++;
 
-        if (node == null) return "";
+        Rect rect = new Rect();
+        node.getBoundsInScreen(rect);
 
-        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < depth; i++) {
+            output.append("  ");
+        }
+
+        output.append("NODE ")
+            .append(count[0])
+            .append(" | ")
+            .append(node.getClassName())
+            .append(" | ");
 
         if (node.getText() != null) {
-            result.append(node.getText()).append(" ");
+            output.append("TEXT=")
+                .append(node.getText());
         }
 
         if (node.getContentDescription() != null) {
-            result.append(node.getContentDescription()).append(" ");
+            output.append(" | DESC=")
+                .append(node.getContentDescription());
         }
+
+        output.append(" | BOUNDS=")
+            .append(rect.left).append(",")
+            .append(rect.top).append(",")
+            .append(rect.right).append(",")
+            .append(rect.bottom);
+
+        output.append("\n");
 
         for (int i = 0; i < node.getChildCount(); i++) {
-            result.append(collectText(node.getChild(i)));
+            readTree(node.getChild(i), output, depth + 1, count);
         }
-
-        return result.toString();
     }
 
     @Override
