@@ -2,16 +2,11 @@
 package com.aitool.grab;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.view.Gravity;
-import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.Switch;
-import android.widget.TextView;
-import android.widget.Toast;
+import android.widget.*;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.provider.Settings;
@@ -31,7 +26,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         prefs = getSharedPreferences("AITool", MODE_PRIVATE);
 
         if (prefs.getBoolean("activated", false)) {
@@ -50,15 +44,14 @@ public class MainActivity extends Activity {
         setContentView(layout);
     }
 
-    private TextView addText(String value, int size) {
+    private void addText(String value, int size) {
         TextView text = new TextView(this);
         text.setText(value);
         text.setTextSize(size);
         text.setTextColor(Color.BLACK);
         text.setGravity(Gravity.CENTER);
-        text.setPadding(0, dp(12), 0, dp(12));
+        text.setPadding(0, dp(10), 0, dp(10));
         layout.addView(text);
-        return text;
     }
 
     private Button addButton(String value) {
@@ -70,40 +63,26 @@ public class MainActivity extends Activity {
 
     private void showPasswordScreen() {
         setupLayout();
-
         addText("AI TOOL", 30);
-        addText("NHẬP MẬT KHẨU ĐỂ KÍCH HOẠT", 17);
+        addText("NHẬP MẬT KHẨU", 18);
 
         EditText password = new EditText(this);
-        password.setHint("Nhập mật khẩu");
+        password.setHint("Mật khẩu");
         password.setGravity(Gravity.CENTER);
         password.setInputType(
                 InputType.TYPE_CLASS_NUMBER |
-                InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        );
+                InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         layout.addView(password);
 
         Button activate = addButton("KÍCH HOẠT");
 
         activate.setOnClickListener(v -> {
-            String entered = password.getText().toString();
-
-            if (PASSWORD.equals(entered)) {
-                prefs.edit()
-                        .putBoolean("activated", true)
-                        .apply();
-
-                Toast.makeText(this,
-                        "Kích hoạt thành công",
-                        Toast.LENGTH_SHORT).show();
-
+            if (PASSWORD.equals(password.getText().toString())) {
+                prefs.edit().putBoolean("activated", true).apply();
                 showMainScreen();
-
             } else {
-                Toast.makeText(this,
-                        "Sai mật khẩu!",
+                Toast.makeText(this, "Sai mật khẩu",
                         Toast.LENGTH_SHORT).show();
-
                 password.setText("");
             }
         });
@@ -113,60 +92,83 @@ public class MainActivity extends Activity {
         setupLayout();
 
         addText("AI TOOL", 30);
-        addText("TRỢ LÝ NHẬN DIỆN CUỐC GRAB", 17);
+        addText("TRỢ LÝ NHẬN DIỆN CUỐC GRAB", 16);
 
         EditText minKm = new EditText(this);
         minKm.setHint("Số km tối thiểu");
+        minKm.setGravity(Gravity.CENTER);
         minKm.setInputType(InputType.TYPE_CLASS_NUMBER |
                 InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        minKm.setGravity(Gravity.CENTER);
         minKm.setText(prefs.getString("min_km", "2"));
         layout.addView(minKm);
 
         Switch destinationFilter = new Switch(this);
         destinationFilter.setText("LỌC TÊN ĐIỂM ĐẾN");
-        destinationFilter.setTextSize(17);
         destinationFilter.setChecked(
                 prefs.getBoolean("destinationFilter", false));
         layout.addView(destinationFilter);
 
-        addText("Điểm đến được nhận:", 16);
-        addText("Bà Nà Hills • Sân bay • Mỹ Sơn", 15);
+        addText("Bà Nà Hills • Sân bay • Mỹ Sơn", 14);
 
         Switch master = new Switch(this);
         master.setText("BẬT / TẮT AI TOOL");
-        master.setTextSize(18);
         master.setChecked(prefs.getBoolean("enabled", false));
         layout.addView(master);
 
-        Button save = addButton("LƯU CÀI ĐẶT");
+        master.setOnCheckedChangeListener((button, checked) ->
+                prefs.edit().putBoolean("enabled", checked).apply());
 
+        Button save = addButton("LƯU CÀI ĐẶT");
         save.setOnClickListener(v -> {
             prefs.edit()
-                    .putString("min_km",
-                            minKm.getText().toString())
+                    .putString("min_km", minKm.getText().toString())
                     .putBoolean("destinationFilter",
                             destinationFilter.isChecked())
                     .apply();
-
-            Toast.makeText(this,
-                    "Đã lưu cài đặt",
+            Toast.makeText(this, "Đã lưu",
                     Toast.LENGTH_SHORT).show();
         });
 
-        master.setOnCheckedChangeListener((button, checked) -> {
-            prefs.edit()
-                    .putBoolean("enabled", checked)
-                    .apply();
-        });
+        Button accessibility = addButton("BẬT QUYỀN TRỢ NĂNG");
+        accessibility.setOnClickListener(v ->
+                startActivity(new Intent(
+                        Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
-        Button accessibility = addButton(
-                "BẬT QUYỀN TRỢ NĂNG");
+        Button viewDump = addButton("XEM DỮ LIỆU MÀN HÌNH GRAB");
+        viewDump.setOnClickListener(v -> showScreenDump());
+    }
 
-        accessibility.setOnClickListener(v -> {
-            Intent intent = new Intent(
-                    Settings.ACTION_ACCESSIBILITY_SETTINGS);
-            startActivity(intent);
-        });
+    private void showScreenDump() {
+        String dump = prefs.getString("screen_dump", "");
+
+        if (dump == null || dump.trim().isEmpty()) {
+            dump = "Chưa có dữ liệu màn hình.\n\n" +
+                    "Hãy bật AI TOOL, bật quyền Trợ năng, " +
+                    "sau đó mở màn hình cuốc Grab để ghi dữ liệu.";
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        TextView content = new TextView(this);
+        content.setText(dump);
+        content.setTextSize(13);
+        content.setTextIsSelectable(true);
+        content.setPadding(dp(12), dp(12), dp(12), dp(12));
+        scroll.addView(content);
+
+        new AlertDialog.Builder(this)
+                .setTitle("DỮ LIỆU MÀN HÌNH GRAB")
+                .setView(scroll)
+                .setPositiveButton("ĐÓNG", null)
+                .setNeutralButton("CHÉP DỮ LIỆU", (dialog, which) -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager)
+                            getSystemService(CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText(
+                                    "Grab screen data", dump));
+                    Toast.makeText(this, "Đã chép dữ liệu",
+                            Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 }
