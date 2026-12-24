@@ -6,22 +6,15 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.graphics.Rect;
 import android.content.SharedPreferences;
-import java.util.*;
-import java.util.regex.*;
+import android.util.Log;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class GrabAccessibilityService extends AccessibilityService {
 
     private static final String GRAB = "com.grabtaxi.driver2";
-    private long lastClick = 0;
-
-    private static class KmItem {
-        float km;
-        int y;
-        KmItem(float km, int y) {
-            this.km = km;
-            this.y = y;
-        }
-    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -34,142 +27,98 @@ public class GrabAccessibilityService extends AccessibilityService {
 
         if (!prefs.getBoolean("enabled", false)) return;
 
-        if (System.currentTimeMillis() - lastClick < 3000) return;
-
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
 
-        List<KmItem> distances = new ArrayList<>();
-        List<String> destinationNames = new ArrayList<>();
+        // Tìm các hàng chứa thông tin địa chỉ.
+        // Chỉ xử lý hàng thứ hai nếu cấu trúc thực tế xác định được.
+        AccessibilityNodeInfo container = findDestinationContainer(root);
 
-        readScreen(root, distances, destinationNames);
+        if (container == null) {
+            Log.d("AI_TOOL", "Chưa xác định được hàng thứ hai");
+            return;
+        }
 
-        // Sắp xếp các số km theo vị trí từ trên xuống dưới.
-        distances.sort(Comparator.comparingInt(a -> a.y));
+        String destinationText = collectText(container);
 
-        // Phải tìm được ít nhất hai số km để xác định hàng thứ hai.
-        if (distances.size() < 2) return;
+        Log.d("AI_TOOL", "HÀNG 2: " + destinationText);
 
-        KmItem destinationKm = distances.get(1);
+        // Đọc km thuộc riêng hàng thứ hai.
+        Matcher matcher = Pattern.compile(
+            "(\\d+(?:[.,]\\d+)?)\\s*km",
+            Pattern.CASE_INSENSITIVE
+        ).matcher(destinationText);
+
+        if (!matcher.find()) {
+            Log.d("AI_TOOL", "Không có km trong hàng thứ hai");
+            return;
+        }
+
+        float destinationKm;
+
+        try {
+            destinationKm = Float.parseFloat(
+                matcher.group(1).replace(",", ".")
+            );
+        } catch (Exception e) {
+            return;
+        }
 
         float minKm = prefs.getFloat("minKm", 2.0f);
 
-        if (destinationKm.km < minKm) return;
+        if (destinationKm < minKm) return;
 
-        // Lọc tên điểm đến nếu công tắc đang bật.
+        // Kiểm tra tên điểm đến.
         if (prefs.getBoolean("destinationFilter", true)) {
-            boolean matched = false;
 
-            for (String name : destinationNames) {
-                if (Math.abs(name.hashCode()) >= 0) {
-                    String s = name.toLowerCase(Locale.ROOT);
+            String name = destinationText.toLowerCase(Locale.ROOT);
 
-                    if (s.contains("bà nà") ||
-                        s.contains("ba na") ||
-                        s.contains("sân bay") ||
-                        s.contains("san bay") ||
-                        s.contains("mỹ sơn") ||
-                        s.contains("my son")) {
-                        matched = true;
-                        break;
-                    }
-                }
-            }
+            boolean matched =
+                name.contains("bà nà") ||
+                name.contains("ba na") ||
+                name.contains("sân bay") ||
+                name.contains("san bay") ||
+                name.contains("mỹ sơn") ||
+                name.contains("my son");
 
             if (!matched) return;
         }
 
-        // Chỉ bấm nút Tiếp tục khi các điều kiện đã đạt.
-        AccessibilityNodeInfo button = findContinue(root);
-
-        if (button != null && button.isEnabled()) {
-            if (button.isClickable()) {
-                if (button.performAction(
-                    AccessibilityNodeInfo.ACTION_CLICK)) {
-                    lastClick = System.currentTimeMillis();
-                }
-            }
-        }
+        // Chưa tự động bấm.
+        // Chờ xác minh chính xác cấu trúc hàng thứ hai
+        // trên giao diện Grab thực tế.
+        Log.d("AI_TOOL",
+            "ĐỦ ĐIỀU KIỆN - CHỜ XÁC MINH NÚT TIẾP TỤC");
     }
 
-    private void readScreen(
-        AccessibilityNodeInfo node,
-        List<KmItem> distances,
-        List<String> names) {
+    private AccessibilityNodeInfo findDestinationContainer(
+        AccessibilityNodeInfo root) {
 
-        if (node == null) return;
-
-        String text = "";
-
-        if (node.getText() != null)
-            text += node.getText().toString() + " ";
-
-        if (node.getContentDescription() != null)
-            text += node.getContentDescription().toString();
-
-        String lower = text.toLowerCase(Locale.ROOT);
-
-        if (lower.contains("bà nà") ||
-            lower.contains("ba na") ||
-            lower.contains("sân bay") ||
-            lower.contains("san bay") ||
-            lower.contains("mỹ sơn") ||
-            lower.contains("my son")) {
-            names.add(text);
-        }
-
-        Pattern pattern = Pattern.compile(
-            "(\\d+(?:[.,]\\d+)?)\\s*km",
-            Pattern.CASE_INSENSITIVE
-        );
-
-        Matcher matcher = pattern.matcher(text);
-
-        if (matcher.find()) {
-            try {
-                float value = Float.parseFloat(
-                    matcher.group(1).replace(",", ".")
-                );
-
-                Rect bounds = new Rect();
-                node.getBoundsInScreen(bounds);
-
-                distances.add(new KmItem(value, bounds.centerY()));
-            } catch (Exception ignored) {
-            }
-        }
-
-        for (int i = 0; i < node.getChildCount(); i++) {
-            readScreen(node.getChild(i), distances, names);
-        }
-    }
-
-    private AccessibilityNodeInfo findContinue(
-        AccessibilityNodeInfo node) {
-
-        if (node == null) return null;
-
-        CharSequence text = node.getText();
-
-        if (text != null &&
-            text.toString().trim().equalsIgnoreCase("Tiếp tục")) {
-
-            AccessibilityNodeInfo current = node;
-
-            while (current != null) {
-                if (current.isClickable()) return current;
-                current = current.getParent();
-            }
-        }
-
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo result =
-                findContinue(node.getChild(i));
-
-            if (result != null) return result;
-        }
-
+        // Chưa thể xác định hàng thứ hai chỉ từ mọi node
+        // nếu chưa biết cấu trúc cây giao diện Grab.
+        // Trả về null để tránh lấy nhầm hàng hoặc km bản đồ.
         return null;
+    }
+
+    private String collectText(AccessibilityNodeInfo node) {
+
+        if (node == null) return "";
+
+        StringBuilder result = new StringBuilder();
+
+        if (node.getText() != null) {
+            result.append(node.getText()).append(" ");
+        }
+
+        if (node.getContentDescription() != null) {
+            result.append(node.getContentDescription()).append(" ");
+        }
+
+        for (int i = 0; i < node.getChildCount(); i++) {
+            result.append(collectText(node.getChild(i)));
+        }
+
+        return result.toString();
     }
 
     @Override
